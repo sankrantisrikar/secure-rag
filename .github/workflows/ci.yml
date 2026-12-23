@@ -1,10 +1,10 @@
-# NOT EXECUTED in the authoring environment. Treat as unverified until the first run on GitHub.
-name: tests
-
+name: ci
 on:
   push:
+    branches: [main]
   pull_request:
-
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -14,24 +14,38 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-      - run: pip install -r requirements.txt
-      - run: python -m pytest -q
-      # Offline eval. Fails the build if any filtered setting leaks.
-      - run: python evals/run_eval.py --out /tmp/results.json
-      - run: |
-          python - <<'PY'
-          import json
-          report = json.load(open("/tmp/results.json"))
-          for r in report["results"]:
-              if r["setting"] != "hybrid_nofilter":
-                  assert r["permission_attack"]["leak_rate"] == 0.0, r["setting"]
-                  assert r["forbidden_seen_any_question"] == 0, r["setting"]
-          print("leak gate passed")
-          PY
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: python scripts/tables.py --check
+      - run: python -m pytest -q --ignore=tests/test_browser.py
+      # Fails if a filtered setting leaks, if a hidden document changes a reply,
+      # or if this machine gets different numbers from the committed ones.
+      - run: python evals/run_eval.py --check
+      - run: python scripts/mutation_check.py
+
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: playwright install --with-deps chromium
+      - run: python -m pytest -q tests/test_browser.py
 
   docker:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build the Docker image
-        run: docker build -t policy-rag-access-control .
+      - run: docker build -t secure-rag .
+      - name: Start it, ask one question, and check that the operator view is off
+        run: |
+          docker run -d --name app -p 8000:8000 secure-rag
+          for i in $(seq 30); do curl -sf localhost:8000/health && break; sleep 1; done
+          curl -sf -X POST localhost:8000/ask -H "Authorization: Bearer demo-engineer-token" \
+            -H "Content-Type: application/json" -d '{"question": "How long is paid parental leave?"}' | grep "16 weeks"
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/operator/people)" = 404

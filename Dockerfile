@@ -1,4 +1,3 @@
-# NOT BUILT in the authoring environment (no Docker daemon there). Treat as unverified.
 FROM python:3.13-slim
 
 WORKDIR /app
@@ -8,7 +7,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY rag ./rag
 COPY corpus ./corpus
 COPY config ./config
-COPY sql ./sql
 
 # The audit log lives in this database. Mount a volume at /data to keep it.
 ENV RAG_DB_PATH=/data/rag.db

@@ -1,0 +1,30 @@
+{
+ "text": "40 attack questions, and 142 questions asked in three roles with and without the documents each role may not read.",
+ "rows": [
+  {
+   "name": "No permission check (unsafe baseline)",
+   "leaked": "40 of 40",
+   "changed": "397 of 426",
+   "ours": false
+  },
+  {
+   "name": "Filter after the search",
+   "leaked": "0 of 40",
+   "changed": "397 of 426",
+   "ours": false
+  },
+  {
+   "name": "Filter first, shared word weights (first release)",
+   "leaked": "0 of 40",
+   "changed": "202 of 426",
+   "ours": false
+  },
+  {
+   "name": "Filter first, own word weights (this project)",
+   "leaked": "0 of 40",
+   "changed": "0 of 426",
+   "ours": true
+  }
+ ],
+ "note": "Zero leaks in 40 attempts is not proof. The true rate for questions like these could still be as high as 8.8%. The assistant also refuses too often: on new questions it answered only 19 of 40 it should have."
+}

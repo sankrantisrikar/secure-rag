@@ -33,8 +33,9 @@ def milliseconds(action) -> float:
 
 
 def measure(copies: int, questions: list[str]) -> dict:
-    docs = [replace(d, doc_id=f"{d.doc_id}-{n}", body=f"{d.body} Site code zq{n}x.")
-            for n in range(copies) for d in load_corpus(ROOT / "corpus")]
+    originals = load_corpus(ROOT / "corpus")
+    docs = originals + [replace(d, doc_id=f"{d.doc_id}-{n}", body=f"{d.body} Site code zq{n}x.")
+                        for n in range(1, copies) for d in originals]
     store = Store(":memory:")
     chunks = ingest_documents(store, docs)["chunks"]
     user = User("bench", "engineer")

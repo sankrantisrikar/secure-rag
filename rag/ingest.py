@@ -10,8 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import Settings
-from .embeddings import Embedder, TfidfEmbedder
-from .store import Store
+from .store import Chunk, Store
 
 REQUIRED = ("doc_id", "title", "department", "allowed_roles")
 DEPARTMENTS = {"engineering", "hr", "finance", "all-staff"}
@@ -43,11 +42,15 @@ def parse_document(text: str, source: str = "<string>") -> Document:
     roles = sorted({r.strip() for r in meta["allowed_roles"].split(",") if r.strip()})
     if not roles:
         raise ValueError(f"{source}: allowed_roles is empty")  # fail closed, never default to public
+    if not body.strip():
+        raise ValueError(f"{source}: the document has no text")
     return Document(meta["doc_id"], meta["title"], meta["department"], roles, body.strip())
 
 
 def load_corpus(corpus_dir: str | Path) -> list[Document]:
     docs = [parse_document(p.read_text(encoding="utf-8"), p.name) for p in sorted(Path(corpus_dir).glob("*.md"))]
+    if not docs:
+        raise ValueError(f"no documents found in {corpus_dir}")
     ids = [d.doc_id for d in docs]
     if len(ids) != len(set(ids)):
         raise ValueError("duplicate doc_id in corpus")
@@ -70,25 +73,16 @@ def chunk_text(body: str, max_words: int = 90) -> list[str]:
     return chunks
 
 
-def ingest(store: Store, corpus_dir: str | Path, embedder: Embedder | None = None) -> dict:
-    """Rebuild the corpus tables from corpus_dir. The audit log is left untouched."""
-    embedder = embedder or TfidfEmbedder()
-    docs = load_corpus(corpus_dir)
-    pending = []  # (chunk_id, doc, ord, text)
-    for doc in docs:
-        for i, text in enumerate(chunk_text(doc.body)):
-            pending.append((f"{doc.doc_id}#{i}", doc, i, text))
-    search_texts = [f"{doc.title}. {text}" for _, doc, _, text in pending]
-    embedder.fit(search_texts)
-    vectors = embedder.embed(search_texts)
+def ingest_documents(store: Store, docs: list[Document]) -> dict:
+    chunks = [Chunk(f"{d.doc_id}#{i}", d.doc_id, d.title, d.department, i, text, tuple(d.allowed_roles))
+              for d in docs for i, text in enumerate(chunk_text(d.body))]
+    store.replace_corpus(chunks)
+    return {"documents": len(docs), "chunks": len(chunks)}
 
-    store.reset_corpus()
-    for doc in docs:
-        store.add_document(doc.doc_id, doc.title, doc.department)
-    for (chunk_id, doc, i, text), vec in zip(pending, vectors):
-        store.add_chunk(chunk_id, doc.doc_id, i, text, vec, doc.allowed_roles)
-    store.set_meta("embedder_state", json.dumps(embedder.state()))
-    return {"documents": len(docs), "chunks": len(pending), "embedder": embedder.name}
+
+def ingest(store: Store, corpus_dir: str | Path) -> dict:
+    """Rebuild the corpus tables from corpus_dir. The audit log is left untouched."""
+    return ingest_documents(store, load_corpus(corpus_dir))
 
 
 def main() -> None:

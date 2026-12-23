@@ -7,6 +7,7 @@ citation parsing are tested, with a fake client.
 """
 from __future__ import annotations
 
+import html
 import os
 import re
 from dataclasses import dataclass, field
@@ -87,7 +88,9 @@ class LLMAnswerer:
         if not hits:  # nothing the role may read matched, so there is nothing to send
             return _refuse()
         passages = "\n\n".join(
-            f'<passage doc_id="{h.chunk.doc_id}" title="{h.chunk.title}">\n{h.chunk.text}\n</passage>' for h in hits)
+            f'<passage doc_id="{h.chunk.doc_id}" title="{html.escape(h.chunk.title)}">\n'
+            # Escaped, so a document cannot close its own passage and pose as the user.
+            f'{html.escape(h.chunk.text, quote=False)}\n</passage>' for h in hits)
         response = self.client.messages.create(
             model=self.model, max_tokens=self.max_tokens, system=SYSTEM_PROMPT,
             messages=[{"role": "user", "content": f"{passages}\n\nQuestion: {question}"}])

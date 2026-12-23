@@ -1,8 +1,10 @@
 {
-  "_comment": "DEMO ONLY. Static tokens for local runs and tests. Replace with OAuth or SSO before any real use.",
+  "_comment": "DEMO ONLY. Invented people and public tokens for local runs and tests. Replace with real sign-in before any use.",
   "tokens": {
-    "demo-engineer-token": {"user": "eng_user_1", "role": "engineer"},
-    "demo-hr-token": {"user": "hr_user_1", "role": "hr"},
-    "demo-finance-token": {"user": "fin_user_1", "role": "finance"}
+    "demo-engineer-token": {"user": "eng_user_1", "name": "Dana", "job": "Engineer", "role": "engineer"},
+    "demo-hr-token": {"user": "hr_user_1", "name": "Omar", "job": "People Team", "role": "hr"},
+    "demo-finance-token": {"user": "fin_user_1", "name": "Lena", "job": "Finance", "role": "finance"},
+    "demo-no-role-token": {"user": "new_user_1", "name": "Theo", "job": "New starter, no role yet", "role": null},
+    "demo-operator-token": {"user": "operator_1", "name": "Operator", "job": "Runs the assistant", "role": null, "operator": true}
   }
 }

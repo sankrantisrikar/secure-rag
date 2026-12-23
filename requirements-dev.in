@@ -1,0 +1,7 @@
+-r requirements.txt
+httpx
+imageio-ffmpeg
+pillow
+playwright
+pytest
+ruff

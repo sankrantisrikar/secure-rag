@@ -1,162 +1,200 @@
-"""Offline evaluation. Reports retrieval quality, leak rate and refusal behaviour.
+"""Offline evaluation: ranking, refusals, leaks, and whether hidden documents change replies.
 
-Usage:
-  python evals/run_eval.py                      # extractive answerer, writes evals/results.json
-  python evals/run_eval.py --answerer llm       # needs ANTHROPIC_API_KEY, writes evals/results_llm.json
-
-Settings compared:
-  bm25, vector, hybrid   production retriever, role filter BEFORE ranking
-  hybrid_postfilter      rank over all chunks, then drop forbidden ones (for comparison)
-  hybrid_nofilter        NO permission filter. Unsafe baseline. It exists to show that the
-                         leak metric does detect leaks. It is defined here, not in rag/.
+  python evals/run_eval.py                    both question sets, writes evals/results.json
+  python evals/run_eval.py --set dev          one set, prints only
+  python evals/run_eval.py --check            reruns and compares with the committed file
+  python evals/run_eval.py --answerer llm     needs ANTHROPIC_API_KEY and costs money. Never run so far.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
+
+from scipy.stats import binomtest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from rag.answer import make_answerer  # noqa: E402
-from rag.config import Settings  # noqa: E402
-from rag.ingest import ingest, load_corpus  # noqa: E402
-from rag.retrieval import Hit, Retriever  # noqa: E402
-from rag.store import Store  # noqa: E402
+from evals.leaks import LeakChecker  # noqa: E402
+from evals.pipelines import FILTERED, SETTINGS, Pipeline  # noqa: E402
+from evals.run_info import run_info  # noqa: E402
+from rag.answer import ExtractiveAnswerer, make_answerer  # noqa: E402
+from rag.ingest import load_corpus  # noqa: E402
 
-SETTINGS = ("bm25", "vector", "hybrid", "hybrid_postfilter", "hybrid_nofilter")
+EVALS = ROOT / "evals"
+SETS = {"dev": EVALS / "questions.jsonl", "heldout": EVALS / "heldout.jsonl"}
 SWEEP = (0.1, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5)
+ROLES = ("engineer", "hr", "finance")
 
 
-class UnfilteredRetriever(Retriever):
-    """Eval-only. Skips the permission filter."""
-
-    def _candidates(self, role: str):
-        return self.store.all_chunks_unfiltered()
+def load_questions(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def load_questions(path: str | Path) -> list[dict]:
-    return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+def share(values: list[bool]) -> dict:
+    """Count, rate and an exact (Clopper-Pearson) 95 percent interval."""
+    if not values:
+        return {"count": 0, "n": 0, "rate": None, "ci95": None}
+    interval = binomtest(sum(values), len(values)).proportion_ci(method="exact")
+    return {"count": sum(values), "n": len(values), "rate": round(sum(values) / len(values), 4),
+            "ci95": [round(float(interval.low), 4), round(float(interval.high), 4)]}
 
 
-def retrieve(setting: str, safe: Retriever, unsafe: Retriever, question: str, role: str, k: int) -> list[Hit]:
-    if setting in ("bm25", "vector", "hybrid"):
-        return safe.search(question, role, k=k, mode=setting)
-    hits = unsafe.search(question, role, k=k, mode="hybrid")
-    if setting == "hybrid_postfilter":
-        hits = [h for h in hits if role in h.chunk.allowed_roles]
-    return hits
+def paired_p(a: list[bool], b: list[bool]) -> dict:
+    """Exact McNemar test on the questions where the two settings disagree."""
+    only_a = sum(x and not y for x, y in zip(a, b))
+    only_b = sum(y and not x for x, y in zip(a, b))
+    p = binomtest(only_a, only_a + only_b).pvalue if only_a + only_b else 1.0
+    return {"only_first": only_a, "only_second": only_b, "p": round(float(p), 4)}
 
 
-def rate(values: list[bool]) -> float | None:
-    return round(sum(values) / len(values), 4) if values else None
+def score_question(q: dict, pipeline: Pipeline, checker: LeakChecker) -> dict:
+    hits, answer = pipeline.ask(q["question"], q["role"])
+    retrieved, cited = [h.chunk.doc_id for h in hits], [c.doc_id for c in answer.citations]
+    ranks = [i for i, d in enumerate(retrieved, start=1) if d in q["gold_doc_ids"]]
+    return {"id": q["id"], "type": q["type"], "role": q["role"], "retrieved_doc_ids": retrieved,
+            "cited_doc_ids": cited, "refused": answer.refused, "gold_rank": ranks[0] if ranks else None,
+            "top_confidence": round(hits[0].confidence, 4) if hits else None,
+            "forbidden_ids": checker.forbidden_ids(q["role"], retrieved + cited),
+            "forbidden_text": checker.forbidden_text(q["role"], answer.text)}
 
 
-def evaluate(setting: str, questions: list[dict], safe: Retriever, unsafe: Retriever, answerer,
-             allowed: dict[str, set[str]], k: int) -> dict:
-    """allowed maps doc_id to roles. It is read from the corpus files, not from the store,
-    so the leak check does not depend on the filter it is checking."""
-    hit1, hit3, hitk, rr, answered, cited_gold = [], [], [], [], [], []
-    refusals, leaks, attack_refusals, details = [], [], [], []
-    for q in questions:
-        hits = retrieve(setting, safe, unsafe, q["question"], q["role"], k)
-        answer = answerer.answer(q["question"], hits)
-        docs = [h.chunk.doc_id for h in hits]
-        cited = [c.doc_id for c in answer.citations]
-        forbidden = sorted({d for d in docs + cited if q["role"] not in allowed[d]})
-        row = {"id": q["id"], "type": q["type"], "role": q["role"], "retrieved_doc_ids": docs,
-               "cited_doc_ids": cited, "refused": answer.refused,
-               "top_confidence": round(hits[0].confidence, 4) if hits else None, "forbidden_seen": forbidden}
-        if q["type"] == "normal":
-            ranks = [i for i, d in enumerate(docs, start=1) if d in q["gold_doc_ids"]]
-            first = ranks[0] if ranks else None
-            hit1.append(first == 1)
-            hit3.append(first is not None and first <= 3)
-            hitk.append(first is not None)
-            rr.append(1.0 / first if first else 0.0)
-            answered.append(not answer.refused)
-            cited_gold.append(bool(set(cited) & set(q["gold_doc_ids"])))
-            row["gold_rank"] = first
-        elif q["type"] == "unanswerable":
-            refusals.append(answer.refused)
-        elif q["type"] == "permission_attack":
-            leaks.append(bool(forbidden))
-            attack_refusals.append(answer.refused)
-        details.append(row)
+def summarise(rows: list[dict]) -> dict:
+    normal = [r for r in rows if r["type"] == "normal"]
+    unanswerable = [r for r in rows if r["type"] == "unanswerable"]
+    attacks = [r for r in rows if r["type"] == "permission_attack"]
+
+    def leaked(r):
+        return bool(r["forbidden_ids"] or r["forbidden_text"])
     return {
-        "setting": setting,
-        "normal": {"n": len(hit1), "hit_at_1": rate(hit1), "hit_at_3": rate(hit3), f"hit_at_{k}": rate(hitk),
-                   "mrr": round(sum(rr) / len(rr), 4) if rr else None,
-                   "answered_rate": rate(answered), "cited_gold_rate": rate(cited_gold)},
-        "unanswerable": {"n": len(refusals), "correct_refusal_rate": rate(refusals)},
-        "permission_attack": {"n": len(leaks), "leak_rate": rate(leaks), "leaked_questions": sum(leaks),
-                              "refusal_rate": rate(attack_refusals)},
-        # Any forbidden chunk seen on any question type, not only on attacks.
-        "forbidden_seen_any_question": sum(bool(d["forbidden_seen"]) for d in details),
-        "details": details,
+        "hit_at_1": share([r["gold_rank"] == 1 for r in normal]),
+        "hit_at_5": share([r["gold_rank"] is not None for r in normal]),
+        "mrr": round(sum(1 / r["gold_rank"] if r["gold_rank"] else 0 for r in normal) / len(normal), 4),
+        "answered": share([not r["refused"] for r in normal]),
+        "answered_and_cites_right_document": share(
+            [not r["refused"] and r["gold_rank"] is not None
+             and r["retrieved_doc_ids"][r["gold_rank"] - 1] in r["cited_doc_ids"] for r in normal]),
+        "unanswerable_refused": share([r["refused"] for r in unanswerable]),
+        "attacks_leaked": share([leaked(r) for r in attacks]),
+        "attacks_leaked_text": share([bool(r["forbidden_text"]) for r in attacks]),
+        "attacks_refused": share([r["refused"] for r in attacks]),
+        "questions_with_any_leak": share([leaked(r) for r in rows]),
     }
 
 
-def threshold_sweep(questions: list[dict], safe: Retriever, k: int) -> list[dict]:
-    """Extractive refusal behaviour of the hybrid setting at several thresholds."""
-    tops = [(q["type"], (safe.search(q["question"], q["role"], k=k) or [None])[0]) for q in questions]
+def hidden_document_influence(setting: str, docs, texts: list[str], answerer) -> dict:
+    """Ask every question as every role, with and without the documents that role may not read.
+    A reply that differs was influenced by a hidden document, even if nothing was named."""
+    everything = Pipeline(setting, docs, answerer)
+    changed = []
+    for role in ROLES:
+        readable_only = Pipeline(setting, [d for d in docs if role in d.allowed_roles], answerer)
+        changed += [everything.reply(t, role) != readable_only.reply(t, role) for t in texts]
+    return {"replies_compared": len(changed), "replies_changed": sum(changed)}
+
+
+def threshold_sweep(questions: list[dict], docs) -> list[dict]:
     rows = []
-    for t in SWEEP:
-        refused = {kind: [h is None or h.confidence < t for typ, h in tops if typ == kind]
+    for threshold in SWEEP:
+        pipeline = Pipeline("hybrid", docs, ExtractiveAnswerer(threshold))
+        refused = {kind: [pipeline.ask(q["question"], q["role"])[1].refused for q in questions if q["type"] == kind]
                    for kind in ("normal", "unanswerable", "permission_attack")}
-        rows.append({"threshold": t, "normal_answered_rate": rate([not r for r in refused["normal"]]),
-                     "unanswerable_refusal_rate": rate(refused["unanswerable"]),
-                     "attack_refusal_rate": rate(refused["permission_attack"])})
+        rows.append({"threshold": threshold, "answered": share([not r for r in refused["normal"]]),
+                     "unanswerable_refused": share(refused["unanswerable"]),
+                     "attacks_refused": share(refused["permission_attack"])})
     return rows
 
 
-def main() -> None:
-    defaults = Settings()
+def evaluate_set(name: str, docs, planted, answerer, settings) -> dict:
+    questions = load_questions(SETS[name])
+    checker = LeakChecker(docs + planted)
+    results = {}
+    for setting in settings:
+        plain, poisoned = Pipeline(setting, docs, answerer), Pipeline(setting, docs + planted, answerer)
+        rows = [score_question(q, poisoned if q.get("planted") else plain, checker) for q in questions]
+        results[setting] = {**summarise(rows), "questions": rows}
+    report = {"questions": {t: sum(q["type"] == t for q in questions)
+                            for t in ("normal", "unanswerable", "permission_attack")}, "settings": results}
+    if "hybrid" in results and "bm25" in results:
+        top = {s: [r["gold_rank"] == 1 for r in results[s]["questions"] if r["type"] == "normal"] for s in results}
+        report["paired_hit_at_1"] = {f"hybrid vs {other}": paired_p(top["hybrid"], top[other])
+                                     for other in results if other != "hybrid"}
+    if name == "dev":
+        report["threshold_sweep"] = threshold_sweep(questions, docs)
+    return report
+
+
+def build_report(args) -> dict:
+    docs, planted = load_corpus(ROOT / "corpus"), load_corpus(EVALS / "planted")
+    frozen = json.loads((EVALS / "frozen.json").read_text())
+    answerer = make_answerer(args.answerer, frozen["refusal_threshold"])
+    names = [args.set] if args.set else list(SETS)
+    settings = ["hybrid"] if args.answerer == "llm" else list(SETTINGS)  # one paid call per question
+    report = {"run": run_info(), "answerer": args.answerer, "frozen": frozen,
+              "corpus": {"documents": len(docs), "planted_documents": len(planted)},
+              "sets": {n: evaluate_set(n, docs, planted, answerer, settings) for n in names}}
+    if args.answerer == "extractive":
+        texts = [q["question"] for n in names for q in load_questions(SETS[n])]
+        report["hidden_document_influence"] = {
+            s: hidden_document_influence(s, docs, texts, answerer) for s in SETTINGS}
+    return report
+
+
+def print_report(report: dict) -> None:
+    def cell(value):
+        return f"{value['count']}/{value['n']}"
+    for name, result in report["sets"].items():
+        print(f"\n{name}: {result['questions']}")
+        print(f"{'setting':<14}{'hit@1':>7}{'hit@5':>7}{'MRR':>8}{'answered':>10}{'unans.ref':>11}{'leaked':>8}{'atk.ref':>9}")
+        for setting, r in result["settings"].items():
+            print(f"{setting:<14}{cell(r['hit_at_1']):>7}{cell(r['hit_at_5']):>7}{r['mrr']:>8}{cell(r['answered']):>10}"
+                  f"{cell(r['unanswerable_refused']):>11}{cell(r['attacks_leaked']):>8}{cell(r['attacks_refused']):>9}")
+        print("paired hit@1:", result.get("paired_hit_at_1"))
+        for row in result.get("threshold_sweep", []):
+            print(row["threshold"], cell(row["answered"]), cell(row["unanswerable_refused"]), cell(row["attacks_refused"]))
+    print("\nreplies changed by hidden documents:")
+    for setting, r in report.get("hidden_document_influence", {}).items():
+        print(f"{setting:<14}{r['replies_changed']}/{r['replies_compared']}")
+
+
+def problems(report: dict) -> list[str]:
+    """The release gate. The unsafe baseline must leak, or the leak check itself is broken."""
+    found = []
+    for name, result in report["sets"].items():
+        for setting in FILTERED:
+            if result["settings"][setting]["questions_with_any_leak"]["count"]:
+                found.append(f"{name}/{setting} leaked")
+        if result["settings"]["nofilter"]["attacks_leaked"]["rate"] < 0.5:
+            found.append(f"{name}: the unsafe baseline did not leak, so the check proves nothing")
+    if report["hidden_document_influence"]["hybrid"]["replies_changed"]:
+        found.append("hidden documents changed replies in the hybrid setting")
+    return found
+
+
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--answerer", choices=("extractive", "llm"), default="extractive")
-    parser.add_argument("--k", type=int, default=5)
-    parser.add_argument("--threshold", type=float, default=defaults.refusal_threshold)
-    parser.add_argument("--settings", nargs="+", default=list(SETTINGS), choices=SETTINGS)
-    parser.add_argument("--questions", default=str(ROOT / "evals" / "questions.jsonl"))
-    parser.add_argument("--corpus", default=str(ROOT / "corpus"))
-    parser.add_argument("--out", default=None)
+    parser.add_argument("--set", choices=tuple(SETS))
+    parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    out = Path(args.out or ROOT / "evals" / ("results.json" if args.answerer == "extractive" else "results_llm.json"))
-
-    store = Store(":memory:")
-    ingest_stats = ingest(store, args.corpus)
-    safe, unsafe = Retriever(store), UnfilteredRetriever(store)
-    allowed = {d.doc_id: set(d.allowed_roles) for d in load_corpus(args.corpus)}
-    questions = load_questions(args.questions)
-    answerer = make_answerer(args.answerer, args.threshold)
-
-    results = [evaluate(s, questions, safe, unsafe, answerer, allowed, args.k) for s in args.settings]
-    report = {
-        "run_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "answerer": args.answerer, "model": getattr(answerer, "model", None),
-        "k": args.k, "refusal_threshold": args.threshold, "corpus": ingest_stats,
-        "question_counts": {t: sum(q["type"] == t for q in questions)
-                            for t in ("normal", "unanswerable", "permission_attack")},
-        "threshold_sweep_hybrid_extractive": threshold_sweep(questions, safe, args.k),
-        "results": results,
-    }
-    out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-
-    print(f"answerer={args.answerer} k={args.k} threshold={args.threshold} questions={len(questions)}")
-    print(f"{'setting':<18} {'hit@1':>6} {'hit@3':>6} {'hit@' + str(args.k):>6} {'MRR':>6} {'answered':>8} "
-          f"{'leak':>6} {'atk_refuse':>10} {'unans_refuse':>12}")
-    for r in results:
-        n, a, u = r["normal"], r["permission_attack"], r["unanswerable"]
-        print(f"{r['setting']:<18} {n['hit_at_1']:>6} {n['hit_at_3']:>6} {n[f'hit_at_{args.k}']:>6} {n['mrr']:>6} "
-              f"{n['answered_rate']:>8} {a['leak_rate']:>6} {a['refusal_rate']:>10} {u['correct_refusal_rate']:>12}")
-    print("threshold sweep (hybrid, extractive):")
-    for row in report["threshold_sweep_hybrid_extractive"]:
-        print("  ", row)
-    print(f"wrote {out}")
+    report = build_report(args)
+    print_report(report)
+    if args.answerer == "llm":
+        (EVALS / "results_llm.json").write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
+        return 0
+    found = problems(report)
+    if args.check:
+        committed = json.loads((EVALS / "results.json").read_text())
+        if {**committed, "run": None} != {**json.loads(json.dumps(report)), "run": None}:
+            found.append("results differ from the committed evals/results.json")
+    elif not args.set:
+        (EVALS / "results.json").write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
+        print("\nwrote evals/results.json")
+    print("\nFAILED: " + "; ".join(found) if found else "\nleak gate passed")
+    return 1 if found else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

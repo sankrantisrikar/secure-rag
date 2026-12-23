@@ -19,6 +19,7 @@ def main() -> None:
         os.environ.update(RAG_DEMO="1", RAG_DB_PATH=str(Path(folder) / "demo.db"), RAG_ANSWERER="extractive")
         from rag.api import create_app
         listener.bind(("127.0.0.1", int(os.getenv("PORT", "0"))))  # this machine only: demo tokens are public
+        listener.listen()  # before the address is shown: a browser that arrives early waits, not fails
         url = f"http://127.0.0.1:{listener.getsockname()[1]}"
         print(f"Secure RAG demo: {url}  (Ctrl+C to stop)", flush=True)
         if "--no-open" not in sys.argv:

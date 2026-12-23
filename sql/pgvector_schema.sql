@@ -1,6 +1,8 @@
 -- PostgreSQL plus pgvector schema.
 -- NOT RUN in this repository. No PostgreSQL server was available. Treat as unverified.
--- It mirrors the SQLite schema in rag/store.py. Set the vector size to match the embedding model.
+-- It follows the SQLite schema in rag/store.py and adds what a hosted embedding model would need.
+-- Set the vector size to match that model. The tsvector statistics here are shared by all roles,
+-- so ts_rank would need the same check as docs/decisions.md, ADR 002.
 
 CREATE EXTENSION IF NOT EXISTS vector;
 
@@ -31,14 +33,22 @@ CREATE INDEX idx_chunks_tsv ON chunks USING gin (tsv);
 CREATE TABLE audit_log (
     id                  BIGSERIAL PRIMARY KEY,
     ts                  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    "user"              TEXT NOT NULL,
-    role                TEXT NOT NULL,
-    question            TEXT NOT NULL,
+    request_id          TEXT NOT NULL UNIQUE,
+    event               TEXT NOT NULL,
+    status              INTEGER NOT NULL,
+    "user"              TEXT,
+    role                TEXT,
+    reason              TEXT,
+    requested_doc_id    TEXT,
+    question_hmac       TEXT,
+    question_chars      INTEGER,
+    question_text       TEXT,                          -- only when switched on
+    permitted_doc_ids   JSONB NOT NULL,
     retrieved_chunk_ids JSONB NOT NULL,
     retrieved_doc_ids   JSONB NOT NULL,
     cited_doc_ids       JSONB NOT NULL,
-    refused             BOOLEAN NOT NULL,
-    answerer            TEXT NOT NULL
+    refused             BOOLEAN,
+    answerer            TEXT
 );
 
 -- Vector search with the role filter in the same statement.

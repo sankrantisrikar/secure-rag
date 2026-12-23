@@ -1,0 +1,106 @@
+{
+ "run": {
+  "date_utc": "2026-12-23T19:06:18+00:00",
+  "commit": "0159eff",
+  "uncommitted_code_changes": false,
+  "machine": "Apple M4",
+  "system": "macOS-27.0.1-arm64-arm-64bit-Mach-O",
+  "cpus": 10,
+  "load_average": [
+   4.84,
+   4.59,
+   4.31
+  ],
+  "python": "3.13.5",
+  "packages": {
+   "numpy": "2.5.5",
+   "scipy": "1.18.1",
+   "scikit-learn": "1.10.0",
+   "rank-bm25": "0.2.2",
+   "fastapi": "0.168.4"
+  }
+ },
+ "control_passed": true,
+ "caught": 13,
+ "total": 13,
+ "results": [
+  {
+   "mutation": "the role filter always matches",
+   "file": "rag/store.py",
+   "caught": true,
+   "first_failing_test": "test_role_cannot_be_set_in_the_request_body"
+  },
+  {
+   "mutation": "open-by-id skips the role",
+   "file": "rag/store.py",
+   "caught": true,
+   "first_failing_test": "test_document_requests_are_logged_and_the_log_knows_denied_from_missing"
+  },
+  {
+   "mutation": "word weights come from the whole library",
+   "file": "rag/retrieval.py",
+   "caught": true,
+   "first_failing_test": "test_replies_are_identical_when_hidden_documents_are_deleted[engineer]"
+  },
+  {
+   "mutation": "the index cache ignores the permitted set",
+   "file": "rag/retrieval.py",
+   "caught": true,
+   "first_failing_test": "test_api_never_returns_forbidden_docs_for_attack_questions"
+  },
+  {
+   "mutation": "the index cache ignores edits",
+   "file": "rag/retrieval.py",
+   "caught": true,
+   "first_failing_test": "test_index_cache_is_bounded_and_follows_text_not_role"
+  },
+  {
+   "mutation": "roles are fixed at sign-in",
+   "file": "rag/auth.py",
+   "caught": true,
+   "first_failing_test": "test_role_revoked_between_two_requests"
+  },
+  {
+   "mutation": "forbidden documents say so",
+   "file": "rag/api.py",
+   "caught": true,
+   "first_failing_test": "test_a_signed_in_person_with_no_role_gets_nothing"
+  },
+  {
+   "mutation": "health reports the library size",
+   "file": "rag/api.py",
+   "caught": true,
+   "first_failing_test": "test_health"
+  },
+  {
+   "mutation": "anyone may use the operator view",
+   "file": "rag/operator_view.py",
+   "caught": true,
+   "first_failing_test": "test_ordinary_people_cannot_use_operator_routes[GET-/operator/people]"
+  },
+  {
+   "mutation": "the operator view is always on",
+   "file": "rag/api.py",
+   "caught": true,
+   "first_failing_test": "test_demo_and_operator_routes_do_not_exist_by_default[GET-/operator/people]"
+  },
+  {
+   "mutation": "the audit log keeps every question",
+   "file": "rag/service.py",
+   "caught": true,
+   "first_failing_test": "test_question_text_is_not_stored_by_default"
+  },
+  {
+   "mutation": "rejected sign-ins are not logged",
+   "file": "rag/api.py",
+   "caught": true,
+   "first_failing_test": "test_rejected_sign_in_is_logged_without_the_token[headers0-missing"
+  },
+  {
+   "mutation": "a model may cite documents it was not sent",
+   "file": "rag/answer.py",
+   "caught": true,
+   "first_failing_test": "test_llm_adapter_sends_only_retrieved_passages_and_filters_citations"
+  }
+ ]
+}

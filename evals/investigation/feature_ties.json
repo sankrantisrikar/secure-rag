@@ -1,0 +1,46 @@
+[
+  {
+    "run": "linux/arm64 container on Apple M4",
+    "machine": "aarch64",
+    "numpy": "2.5.5",
+    "scikit_learn": "1.10.0",
+    "ngrams_in_corpus": 8738,
+    "count_at_the_cut": 2,
+    "ngrams_tied_at_the_cut": 1513,
+    "tied_ngrams_kept": 544,
+    "kept_vocabulary_sha256": "9e7bdd3dcd7a"
+  },
+  {
+    "run": "same, AVX2/AVX-512 disabled (no effect on arm64)",
+    "machine": "aarch64",
+    "numpy": "2.5.5",
+    "scikit_learn": "1.10.0",
+    "ngrams_in_corpus": 8738,
+    "count_at_the_cut": 2,
+    "ngrams_tied_at_the_cut": 1513,
+    "tied_ngrams_kept": 544,
+    "kept_vocabulary_sha256": "9e7bdd3dcd7a"
+  },
+  {
+    "run": "linux/amd64 container on Apple M4 (emulated, reports avx2)",
+    "machine": "x86_64",
+    "numpy": "2.5.5",
+    "scikit_learn": "1.10.0",
+    "ngrams_in_corpus": 8738,
+    "count_at_the_cut": 2,
+    "ngrams_tied_at_the_cut": 1513,
+    "tied_ngrams_kept": 544,
+    "kept_vocabulary_sha256": "d83f5fdaa0c1"
+  },
+  {
+    "run": "same, numpy AVX2 and AVX-512 code disabled",
+    "machine": "x86_64",
+    "numpy": "2.5.5",
+    "scikit_learn": "1.10.0",
+    "ngrams_in_corpus": 8738,
+    "count_at_the_cut": 2,
+    "ngrams_tied_at_the_cut": 1513,
+    "tied_ngrams_kept": 544,
+    "kept_vocabulary_sha256": "9e7bdd3dcd7a"
+  }
+]

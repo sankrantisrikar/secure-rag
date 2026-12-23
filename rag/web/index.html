@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Secure RAG: one question, two people</title>
+<meta name="description" content="The same question asked by two people. Each reply is built only from documents that person may read.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="web/tokens.css">
+<link rel="stylesheet" href="web/style.css">
+</head>
+<body>
+<p id="replay-notice" class="replay-notice" hidden><strong>Recorded run.</strong> This page replays saved replies. Nothing is running behind it, so only the guided steps work.</p>
+<header>
+  <h1>One question, two people</h1>
+  <p>Each reply is built only from documents that person may read. The company, people and policies are invented.</p>
+</header>
+
+<section class="guide" aria-label="Guided demo">
+  <div aria-live="polite">
+    <p class="step-count" id="step-count"></p>
+    <h2 id="step-title"></h2>
+    <p id="step-text"></p>
+  </div>
+  <button class="primary" id="next" type="button" disabled>Loading</button>
+</section>
+
+<p id="error" class="error" role="alert" hidden></p>
+
+<form id="ask-form" class="ask">
+  <label for="question">Question</label>
+  <input id="question" name="question" maxlength="1000" required autocomplete="off" placeholder="No question: opening by id">
+  <button type="submit" id="ask">Ask as both</button>
+</form>
+
+<fieldset class="view">
+  <legend>Show</legend>
+  <label><input type="radio" name="view" value="operator" checked> Operator view, names withheld documents</label>
+  <label><input type="radio" name="view" value="person"> Only what each person receives</label>
+</fieldset>
+
+<main id="people" class="people" aria-busy="true"></main>
+
+<section id="evidence" class="evidence" hidden aria-labelledby="evidence-title">
+  <h2 id="evidence-title">Test results</h2>
+  <p id="evidence-text"></p>
+  <div class="scroll" tabindex="0" role="region" aria-label="Results table, scrolls sideways on small screens">
+    <table>
+      <thead><tr><th scope="col">Where permissions are applied</th><th scope="col">Attacks that leaked</th><th scope="col">Replies changed by hidden documents</th></tr></thead>
+      <tbody id="evidence-rows"></tbody>
+    </table>
+  </div>
+  <p id="evidence-note" class="note"></p>
+</section>
+
+<footer>
+  <p class="legend" id="legend">
+    <span><i class="spine open"></i> may read</span>
+    <span><i class="spine open found">1</i> found, in rank order</span>
+    <span class="operator-only"><i class="spine shut"></i> withheld</span>
+    <span class="operator-only"><i class="spine shut missed">!</i> withheld here, used for the other person</span>
+  </p>
+</footer>
+<script src="web/app.js" defer></script>
+</body>
+</html>

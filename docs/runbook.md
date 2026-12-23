@@ -1,28 +1,37 @@
 # Runbook
 
-Scope: the prototype in this repository. The Docker and CI steps were written but not executed in the authoring environment. They are marked below.
+Scope: the prototype in this repository.
 
 ## Deploy
 
-### Local (verified)
+### Local
 
 ```bash
-pip install -r requirements.txt
-python -m rag.ingest
-uvicorn rag.api:app --host 0.0.0.0 --port 8000
+python3.13 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/uvicorn rag.api:app --port 8000
 curl -s localhost:8000/health
 ```
 
-`/health` should return `"status": "ok"` and a chunk count above zero (56 for the shipped corpus).
-
-### Docker (unverified, not built here)
+`/health` returns `{"status":"ok"}` once documents are loaded. It gives no counts on purpose. The corpus is loaded on first start.
 
 ```bash
-docker build -t permission-aware-rag .
-docker run -p 8000:8000 -v ragdata:/data permission-aware-rag
+curl -s -X POST localhost:8000/ask \
+  -H "Authorization: Bearer demo-engineer-token" -H "Content-Type: application/json" \
+  -d '{"question": "How many days of annual leave do I get?"}'
+curl -s localhost:8000/documents/ALL-001 -H "Authorization: Bearer demo-engineer-token"
 ```
 
-The audit log is in `/data/rag.db`. Without the volume it is lost when the container stops.
+This does not serve the demo page or the operator view. `make demo` does, on this machine only.
+
+### Docker
+
+```bash
+docker build -t secure-rag .
+docker run -p 8000:8000 -v ragdata:/data secure-rag
+```
+
+The database and audit log are in `/data/rag.db`. Without the volume they are lost with the container.
 
 ### Settings
 
@@ -35,7 +44,10 @@ The audit log is in `/data/rag.db`. Without the volume it is lost when the conta
 | `RAG_RETRIEVAL_MODE` | `hybrid` | `bm25`, `vector` or `hybrid` |
 | `RAG_TOP_K` | `5` | Chunks retrieved per question |
 | `RAG_REFUSAL_THRESHOLD` | `0.3` | Minimum query term coverage to answer |
-| `ANTHROPIC_API_KEY`, `MODEL` | none, `claude-haiku-5-5` | Only for `RAG_ANSWERER=llm` (untested) |
+| `RAG_AUDIT_KEY` | random for each process | Key for question fingerprints. Set it to match questions across restarts. Keep it away from the database |
+| `RAG_AUDIT_QUESTION_TEXT` | off | `1` stores questions in the audit log in plain form |
+| `RAG_DEMO` | off | `1` serves the demo page and the operator view, which names withheld documents. Never set it on a shared server |
+| `ANTHROPIC_API_KEY`, `MODEL` | none, `claude-haiku-5-5` | Only for `RAG_ANSWERER=llm`, which has not been run. Needs `requirements-llm.txt` |
 
 Before any real use: replace the token stub with OAuth or SSO, and replace the demo tokens.
 
@@ -54,9 +66,9 @@ Before any real use: replace the token stub with OAuth or SSO, and replace the d
 
    `department` is one of `engineering`, `hr`, `finance`, `all-staff`. `allowed_roles` is a comma-separated list. An empty list is rejected. There is no default to "everyone".
 
-2. Run `python -m rag.ingest`. This rebuilds the document and chunk tables. The audit log is kept.
-3. Restart the service. The running process caches indexes in memory.
-4. Run `python -m pytest -q` and `python evals/run_eval.py`. Confirm the leak rate is still 0.0 for the filtered settings.
+2. Run `python -m rag.ingest`. This replaces the documents in one transaction. The audit log is kept.
+3. A running service uses the new documents from the next request. No restart is needed.
+4. Run `make test` and `make bench`. Both fail if a filtered setting leaks.
 
 ## Change who can see a document
 
@@ -68,7 +80,7 @@ sqlite3 rag.db "SELECT chunk_id, role FROM chunk_roles WHERE chunk_id LIKE 'HR-0
 
 ## Change a user's role, or add a user
 
-Edit `config/users.json` and restart. This is the demo stub. With real SSO this would be a group change in the identity provider.
+Edit `config/users.json` and restart. This is the demo stub. With real SSO this would be a group change in the identity provider. In the demo, the operator view can change a role until the next restart.
 
 To add a new role (for example `legal`): use it in `allowed_roles` on the right documents, add a token for it, re-ingest. Also add eval questions for that role, including attacks against it.
 
@@ -79,9 +91,9 @@ Work through these in order.
 1. **Find the request.** `python -m rag.audit_cli --user <user> --limit 20`. Note `retrieved_doc_ids`, `cited_doc_ids`, `refused`.
 2. **The right document was not retrieved.**
    - Is the user's role in that document's `allowed_roles`? If not, the system is working as designed.
-   - Was the corpus re-ingested and the service restarted after the last edit?
+   - Was the corpus re-ingested after the last edit?
    - Does the question share words with the document? Retrieval here is lexical. Try `RAG_RETRIEVAL_MODE=bm25` and `vector` to see which ranker misses.
-3. **The right document was retrieved but the assistant refused.** The top passage's coverage was under `RAG_REFUSAL_THRESHOLD`. See the sweep table in the README before lowering it. Lowering it reduces correct refusals.
+3. **The right document was retrieved but the assistant refused.** The top passage's coverage was under `RAG_REFUSAL_THRESHOLD`. See the sweep table in `docs/benchmarks.md` before lowering it. Lowering it reduces correct refusals.
 4. **The assistant answered a question it should have refused.** The top passage shares enough words with the question. Add the question to `evals/questions.jsonl` as `unanswerable`, then re-run the eval and review the threshold.
 5. **A citation looks wrong.** Extractive citations are the retrieved passages themselves. Check the chunk with `sqlite3 rag.db "SELECT text FROM chunks WHERE chunk_id = '<id>';"`. For the LLM answerer, citations are limited to documents that were sent to the model.
 6. **After any fix,** add the failing question to the eval set so it stays fixed.
@@ -97,7 +109,7 @@ Treat any report as real until shown otherwise.
    python -m rag.audit_cli --doc HR-001 --limit 1000
    ```
 
-   Each row has `user`, `role`, `question`, `retrieved_chunk_ids`, `cited_doc_ids` and a UTC timestamp.
+   This also finds people who asked for the document by id. Each row has `user`, `role`, `permitted_doc_ids`, `retrieved_chunk_ids`, `cited_doc_ids`, `status` and a UTC time. The question itself is there only if `RAG_AUDIT_QUESTION_TEXT` was on.
 3. **Compare each row's role with the document's allowed roles.**
 
    ```bash
@@ -116,4 +128,4 @@ Treat any report as real until shown otherwise.
 6. **Fix, re-ingest, re-run tests and eval.** Rotate affected tokens.
 7. **List the exposure.** The audit rows from step 2 give every user and time. Hand that list to the data owner.
 
-Limits of the audit log today: it records successful `/ask` calls only. Rejected (401) requests are not logged. It does not record the answer text. Rows can be edited by anyone with file access to `rag.db`.
+Limits of the audit log: it does not record the answer text. A person with write access to `rag.db` can change rows. Delete old rows with `python -m rag.audit_cli --purge-older-than-days 90`. Nothing is deleted automatically.

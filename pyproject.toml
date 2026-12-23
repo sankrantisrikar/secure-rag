@@ -1,0 +1,10 @@
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B"]
+ignore = ["B008"]  # Depends(...) and Header(...) as defaults is how FastAPI declares inputs
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

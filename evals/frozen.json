@@ -1,0 +1,7 @@
+{
+  "refusal_threshold": 0.3,
+  "k": 5,
+  "mode": "hybrid",
+  "chosen_on": "evals/questions.jsonl (dev)",
+  "note": "Fixed before evals/heldout.jsonl was written. The git history shows the order."
+}

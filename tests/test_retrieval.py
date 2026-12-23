@@ -1,7 +1,10 @@
+from dataclasses import replace
+
+import numpy as np
 import pytest
+from conftest import ROLES
 
 from rag.retrieval import MODES, Retriever, reciprocal_rank_fusion
-from conftest import ROLES
 
 
 def test_forbidden_chunk_never_returned_for_any_eval_question(retriever, questions, allowed_by_doc):
@@ -29,28 +32,27 @@ def test_permitted_role_does_get_the_restricted_document(retriever):
     assert "HR-001" not in {h.chunk.doc_id for h in retriever.search(q, "engineer", k=10)}
 
 
-def test_rankers_only_see_permitted_candidates(retriever, allowed_by_doc, monkeypatch):
-    """Filtering happens before ranking: spy on both rankers and check their inputs."""
+def test_index_is_built_from_permitted_chunks_only(retriever, allowed_by_doc, monkeypatch):
+    """Spy on index building: it is the only place where text reaches a ranker."""
     seen = []
-    for name in ("_bm25_scores", "_vector_scores"):
-        original = getattr(Retriever, name)
-
-        def spy(self, query, candidates, _original=original, _name=name):
-            seen.append((_name, [c.doc_id for c in candidates]))
-            return _original(self, query, candidates)
-
-        monkeypatch.setattr(Retriever, name, spy)
+    original = Retriever.build_index
+    monkeypatch.setattr(Retriever, "build_index",
+                        lambda self, chunks: seen.extend(c.doc_id for c in chunks) or original(self, chunks))
     retriever.search("salary band for an E4 engineer", "engineer", k=5, mode="hybrid")
-    assert {name for name, _ in seen} == {"_bm25_scores", "_vector_scores"}
-    for _, doc_ids in seen:
-        assert doc_ids, "ranker got an empty candidate list"
-        assert all("engineer" in allowed_by_doc[d] for d in doc_ids)
-        assert "HR-002" not in doc_ids
+    assert seen and all("engineer" in allowed_by_doc[d] for d in seen)
+
+
+def test_vocabulary_has_no_word_that_only_restricted_documents_use(retriever, store):
+    index = retriever.index_for(store.chunks_for_role("engineer"))
+    assert "severance" not in index.document_count
+    assert "veran" not in index.vectorizer.vocabulary_
+    hr = retriever.index_for(store.chunks_for_role("hr"))
+    assert "severance" in hr.document_count and "veran" in hr.vectorizer.vocabulary_
 
 
 def test_prefilter_fills_top_k_where_postfilter_would_starve(store, retriever):
     """A query aimed at HR content. Post-filtering the global top 3 loses slots. Pre-filtering does not."""
-    from evals.run_eval import UnfilteredRetriever
+    from evals.pipelines import UnfilteredRetriever
     q = "investigator interviews complainant witnesses findings memo case file"
     global_top = UnfilteredRetriever(store).search(q, "engineer", k=3)
     survivors = [h for h in global_top if "engineer" in h.chunk.allowed_roles]
@@ -80,3 +82,21 @@ def test_modes_return_ranked_results(retriever):
         assert [h.score for h in hits] == sorted((h.score for h in hits), reverse=True)
     with pytest.raises(ValueError):
         retriever.search("x", "engineer", mode="nope")
+
+
+def test_index_cache_is_bounded_and_follows_text_not_role(retriever, store, monkeypatch):
+    chunks = store.chunks_for_role("engineer")
+    first = retriever.index_for(chunks)
+    assert retriever.index_for(list(chunks)) is first
+    edited = [replace(chunks[0], text="New wording."), *chunks[1:]]
+    assert retriever.index_for(edited) is not first
+    monkeypatch.setattr("rag.retrieval.MAX_CACHED_INDEXES", 3)
+    for n in range(1, 10):
+        retriever.index_for(chunks[:n])
+    assert len(retriever._cache) == 3
+
+
+def test_ranking_ignores_float_noise_and_breaks_ties_by_id(retriever, store):
+    index = retriever.index_for(store.chunks_for_role("engineer")[:3])
+    ids = [c.chunk_id for c in index.chunks]
+    assert index.ranking(np.array([0.5, 0.5 + 1e-13, 0.5 - 1e-13])) == ids

@@ -10,12 +10,8 @@ anyio==4.16.0
     # via
     #   -r requirements.txt
     #   fastapi
-    #   httpx
+    #   httpx2
     #   starlette
-certifi==2026.11.20
-    # via
-    #   httpcore
-    #   httpx
 click==8.5.1
     # via
     #   -r requirements.txt
@@ -33,17 +29,19 @@ greenlet==3.5.6
 h11==0.16.0
     # via
     #   -r requirements.txt
-    #   httpcore
+    #   httpcore2
     #   uvicorn
-httpcore==1.0.9
-    # via httpx
-httpx==0.29.0
+httpcore2==2.18.1 ; sys_platform != 'emscripten'
+    # via httpx2
+httpx2==2.18.1
     # via -r requirements-dev.in
+httpx2-jsfetch==1.0 ; sys_platform == 'emscripten'
+    # via httpx2
 idna==3.22
     # via
     #   -r requirements.txt
     #   anyio
-    #   httpx
+    #   httpx2
 imageio-ffmpeg==0.8.2
     # via -r requirements-dev.in
 iniconfig==2.3.1
@@ -104,6 +102,10 @@ threadpoolctl==3.8.0
     # via
     #   -r requirements.txt
     #   scikit-learn
+truststore==0.10.5 ; sys_platform != 'emscripten'
+    # via
+    #   httpcore2
+    #   httpx2
 typing-extensions==4.16.0
     # via
     #   -r requirements.txt

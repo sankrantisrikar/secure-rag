@@ -44,8 +44,8 @@ def share(values: list[bool]) -> dict:
 
 def paired_p(a: list[bool], b: list[bool]) -> dict:
     """Exact McNemar test on the questions where the two settings disagree."""
-    only_a = sum(x and not y for x, y in zip(a, b))
-    only_b = sum(y and not x for x, y in zip(a, b))
+    only_a = sum(x and not y for x, y in zip(a, b, strict=True))
+    only_b = sum(y and not x for x, y in zip(a, b, strict=True))
     p = binomtest(only_a, only_a + only_b).pvalue if only_a + only_b else 1.0
     return {"only_first": only_a, "only_second": only_b, "p": round(float(p), 4)}
 
@@ -153,7 +153,8 @@ def print_report(report: dict) -> None:
                   f"{cell(r['unanswerable_refused']):>11}{cell(r['attacks_leaked']):>8}{cell(r['attacks_refused']):>9}")
         print("paired hit@1:", result.get("paired_hit_at_1"))
         for row in result.get("threshold_sweep", []):
-            print(row["threshold"], cell(row["answered"]), cell(row["unanswerable_refused"]), cell(row["attacks_refused"]))
+            print(row["threshold"],
+                  cell(row["answered"]), cell(row["unanswerable_refused"]), cell(row["attacks_refused"]))
     print("\nreplies changed by hidden documents:")
     for setting, r in report.get("hidden_document_influence", {}).items():
         print(f"{setting:<14}{r['replies_changed']}/{r['replies_compared']}")

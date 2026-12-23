@@ -73,7 +73,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None,
             request.state.user = directory.authenticate(authorization)
         except AuthError as exc:
             assistant.log("auth_failed", 401, reason=str(exc))  # the token itself is never logged
-            raise HTTPException(401, str(exc), headers={"WWW-Authenticate": "Bearer"})
+            raise HTTPException(401, str(exc), headers={"WWW-Authenticate": "Bearer"}) from None
         return request.state.user
 
     @app.exception_handler(RequestValidationError)

@@ -167,7 +167,7 @@ class Store:
         with self._lock:
             cur = self._conn.execute(sql + " ORDER BY id DESC LIMIT ?", (*params, limit))
             cols = [c[0] for c in cur.description]
-            rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+            rows = [dict(zip(cols, r, strict=True)) for r in cur.fetchall()]
         for row in rows:
             for key in AUDIT_LISTS:
                 row[key] = json.loads(row[key])

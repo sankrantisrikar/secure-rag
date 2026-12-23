@@ -1,5 +1,5 @@
 -r requirements.txt
-httpx
+httpx2
 imageio-ffmpeg
 pillow
 playwright

@@ -75,3 +75,34 @@ Option C is the fallback if the number of roles stays small and a customer needs
 - **Row-level security.** Add it in PostgreSQL as a second layer, so a query that forgets the join returns nothing.
 - **Role model.** Several roles per user, groups, and per-document grants change the candidate query and the BM25 cache key.
 - **Cache growth.** One BM25 index per distinct permitted set is fine for three roles. It is not fine for thousands of distinct access sets.
+
+---
+
+# Design for the December 2026 upgrade
+
+Written before the code, so later changes can be compared with it.
+
+**Central rule.** What you may not read must not change what you see. Filtering before ranking was
+the first half of that. The second half is that restricted text must not influence anything a user
+receives: ranking, scores, counts, error messages or ids.
+
+**How it is tested.** Delete every document a role may not read, ask the same question again, and
+compare the full response. It must be identical. This is stricter than "no forbidden id appeared".
+
+**Milestones**
+
+1. Explain why the published ranking numbers did not reproduce. Fix the cause.
+2. Build every index from permitted text only. Remove the global TF-IDF fit.
+3. Close side channels in the API: sequential ids, the total chunk count, unlike 404s.
+4. Permissions that change between two requests, empty permissions, direct document ids.
+5. Audit log: no question text by default, and rejected requests are recorded.
+6. Held-out questions, written and committed after the settings are frozen and before scoring.
+7. Side-by-side page, recording, replay, documentation.
+
+**Baselines.** No filter (shows the leak metric can fail), filter after ranking, and the first
+release's design: filter first, but TF-IDF fitted on every document.
+
+**Data.** 34 invented policy documents and invented people. MIT, like the code.
+
+**Out of scope.** Tenants, real sign-in, a hosted model, PostgreSQL, and any claim that the system
+is secure in general.

@@ -115,7 +115,7 @@ Threshold sweep, dev set only. 0.3 was kept from the first release:
 <!-- end -->
 
 Conditions: <!-- table:eval-conditions -->
-Apple M4, macOS-27.0.1-arm64-arm-64bit-Mach-O, Python 3.13.5, numpy 2.5.5, scipy 1.18.1, scikit-learn 1.10.0, rank-bm25 0.2.2, fastapi 0.168.4. 2026-12-23, commit `8d15f78`, load average 2.98 on 10 cores.
+Apple M4, macOS-27.0.1-arm64-arm-64bit-Mach-O, Python 3.13.5, numpy 2.5.5, scipy 1.18.1, scikit-learn 1.10.0, rank-bm25 0.2.2, fastapi 0.168.4. 2026-12-23, commit `0159eff`, load average 5.28 on 10 cores.
 <!-- end -->
 
 ## Why the first numbers did not reproduce
@@ -138,9 +138,9 @@ The fix removes the limit, rounds scores to nine decimals and breaks ties by id.
 <!-- table:latency -->
 | Chunks in library | Chunks permitted | First request, builds the index (median of 7) | Later requests (median of 200) | p95 |
 | --- | --- | --- | --- | --- |
-| 56 | 30 | 15.8 ms | 0.43 ms | 0.8 ms |
-| 605 (simulated) | 336 | 110.7 ms | 2.15 ms | 3.61 ms |
-| 3,045 (simulated) | 1,696 | 840.4 ms | 9.74 ms | 18.36 ms |
+| 56 | 30 | 14.5 ms | 0.39 ms | 0.45 ms |
+| 605 (simulated) | 336 | 101.0 ms | 1.79 ms | 2.05 ms |
+| 3,045 (simulated) | 1,696 | 488.1 ms | 9.16 ms | 10.06 ms |
 <!-- end -->
 
 One process, no HTTP, extractive answers. The larger libraries are copies of the 34 documents with a made-up word added, so they are simulated.
@@ -148,7 +148,7 @@ One process, no HTTP, extractive answers. The larger libraries are copies of the
 Building an index for each permission set is the price of the design. It is paid once per distinct set, and again after any change to that set. Other builds were running on this Mac during the run.
 
 Conditions: <!-- table:latency-conditions -->
-Apple M4, macOS-27.0.1-arm64-arm-64bit-Mach-O, Python 3.13.5, numpy 2.5.5, scipy 1.18.1, scikit-learn 1.10.0, rank-bm25 0.2.2, fastapi 0.168.4. 2026-12-23, commit `206f8ef`, load average 5.0 on 10 cores.
+Apple M4, macOS-27.0.1-arm64-arm-64bit-Mach-O, Python 3.13.5, numpy 2.5.5, scipy 1.18.1, scikit-learn 1.10.0, rank-bm25 0.2.2, fastapi 0.168.4. 2026-12-23, commit `0159eff`, load average 5.42 on 10 cores.
 <!-- end -->
 
 ## Mutation check

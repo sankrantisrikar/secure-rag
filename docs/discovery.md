@@ -32,7 +32,7 @@ These are the metrics the project measures. Targets are proposals for a first pi
 | Leak rate | `evals/run_eval.py`, attack questions | 0. Any leak blocks release. |
 | Retrieval hit rate at 5 | `evals/run_eval.py`, normal questions | Agree with the customer after a baseline on real questions |
 | Correct refusal rate | `evals/run_eval.py`, unanswerable questions | Agree after a baseline |
-| Audit coverage | Every /ask call has an audit row | 100 percent |
+| Audit coverage | Every question and document request has an audit row, also when rejected | 100 percent |
 
 Measured values for the synthetic corpus are in the README. Business metrics such as time saved or fewer repeated questions are **not measured** here. They would need a real pilot.
 

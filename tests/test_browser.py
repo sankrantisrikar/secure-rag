@@ -143,5 +143,7 @@ def test_replay_still_matches_the_code(demo_client):
         assert {**now.json(), "request_id": 0} == {**saved, "request_id": 0}
         checked += 1
     assert checked == 12
+    evidence = json.loads(text.split("window.EVIDENCE = ")[1].split(";\nwindow.REPLAY")[0])
+    assert evidence == json.loads((ROOT / "rag/web/evidence.json").read_text())
     for file in ("app.js", "style.css", "tokens.css"):
         assert (ROOT / "docs/demo/web" / file).read_text() == (ROOT / "rag/web" / file).read_text(), file

@@ -58,7 +58,7 @@ def table(header: list[str], rows: list[list]) -> str:
 
 
 def access() -> str:
-    header = ["Where permissions are applied", "Attacks that leaked (95% interval)", "Replies changed by hidden documents"]
+    header = ["Where permissions are applied", "Attacks that leaked (95% interval)", "Replies changed by hidden documents"]  # noqa: E501
     order = ("hybrid", "global_stats", "postfilter", "nofilter")
     return table(header, [[NAMES[s], cell(all_attacks(s)), changed(s)] for s in order])
 

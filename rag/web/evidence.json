@@ -1,5 +1,5 @@
 {
- "text": "40 attack questions, and 142 questions asked in three roles with and without the documents each role may not read.",
+ "text": "40 attack questions, and 142 questions asked in three roles, with and without the documents each role may not read.",
  "rows": [
   {
    "name": "No permission check (unsafe baseline)",
